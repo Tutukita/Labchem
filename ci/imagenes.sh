@@ -10,12 +10,15 @@
 #                                          error: nunca asume que el tag está libre.
 #   ci/imagenes.sh publicar                docker push (requiere login; llamar solo si estado = nueva)
 #
-# Variables: REGISTRY (default ghcr.io/tutukita), REVISION (default: git rev-parse HEAD).
+# Variables: REGISTRY (default: ghcr.io/<cuenta del repo>), REVISION (default: git rev-parse HEAD).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-REGISTRY="${REGISTRY:-ghcr.io/tutukita}"
+# En GitHub Actions, la cuenta del repo donde corre: un fork publica en su propia cuenta.
+REPO="${GITHUB_REPOSITORY:-Tutukita/Labchem}"
+OWNER="${REPO%%/*}"
+REGISTRY="${REGISTRY:-ghcr.io/${OWNER,,}}"
 IMAGEN=labchem
 # Lo que entra en la imagen: un cambio acá sin subir VERSION no se despliega nunca.
 CODIGO=(Dockerfile .dockerignore package.json package-lock.json server dist)
@@ -56,7 +59,7 @@ build() {
   local v
   v="$(version)"
   docker build -t "$REGISTRY/$IMAGEN:$v" \
-    --label "org.opencontainers.image.source=https://github.com/Tutukita/Labchem" \
+    --label "org.opencontainers.image.source=https://github.com/$REPO" \
     --label "org.opencontainers.image.revision=${REVISION:-$(git rev-parse HEAD)}" \
     --label "org.opencontainers.image.version=$v" .
 }
