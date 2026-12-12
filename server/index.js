@@ -98,7 +98,16 @@ function relay(socket, message) {
   send(otherSocket(room, socket.playerIndex), { type: 'relay', data });
 }
 
+// Una excepción sin atrapar termina el proceso y corta todas las partidas: lo que llega de afuera se lee con cuidado.
 const server = http.createServer((request, response) => {
+  try { handleRequest(request, response); } catch {
+    // dirección imposible de leer, como /% o /%00
+    if (!response.headersSent) response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('Bad request');
+  }
+});
+
+function handleRequest(request, response) {
   const requestUrl = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
   if (requestUrl.pathname === '/health') {
     response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -123,16 +132,18 @@ const server = http.createServer((request, response) => {
       response.end(contents);
     });
   });
-});
+}
 
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', socket => {
   socket.isAlive = true;
   socket.on('pong', () => { socket.isAlive = true; });
+  socket.on('error', () => {});   // datos que no son WebSocket válido: ws cierra la conexión; sin esto, se cae el proceso
   socket.on('message', raw => {
     let message;
     try { message = JSON.parse(raw.toString()); } catch { return send(socket, { type: 'room-error', code: 'invalid-message', message: 'Mensaje inválido.' }); }
+    if (!message || typeof message !== 'object') return send(socket, { type: 'room-error', code: 'invalid-message', message: 'Mensaje inválido.' });
     if (message.type === 'create') createRoom(socket, message);
     else if (message.type === 'join') joinRoom(socket, message);
     else if (message.type === 'resume') resumeRoom(socket, message);
