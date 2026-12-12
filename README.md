@@ -81,3 +81,13 @@ Las salas se guardan en memoria. Sobreviven a una recarga o una desconexión bre
 ## Próximo objetivo
 
 Persistir las partidas en una base de datos y trasladar la validación de reglas al servidor.
+
+## Imagen de Docker y versiones
+
+```bash
+docker build -t labchem . && docker run --rm -p 127.0.0.1:4175:4175 labchem     # http://localhost:4175
+```
+
+- `VERSION` (X.Y.Z) es la versión de la imagen. Si un PR cambia el juego o el servidor, tiene que subirla: lo chequea CI.
+- Al mergear en `main`, GitHub Actions publica `ghcr.io/tutukita/labchem:<VERSION>`. Una versión publicada no se pisa.
+- Las salas viven en memoria: actualizar el servidor corta las partidas en curso.
