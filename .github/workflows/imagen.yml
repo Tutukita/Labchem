@@ -1,0 +1,69 @@
+# Imagen de labchem en ghcr: ghcr.io/tutukita/labchem:<VERSION>. Toda la lógica está en ci/imagenes.sh.
+#
+# - version (solo PRs): si el PR cambia código de la app, VERSION tiene que subir. Sin credenciales.
+# - imagen: en cada PR y push a main corre las pruebas y construye la imagen. Solo en main, y solo si VERSION es nueva,
+#   la publica. Tags inmutables: lo ya publicado no se pisa.
+name: imagen
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: imagen-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # para comparar contra la base del PR
+      - name: ¿Subió VERSION?
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: ci/imagenes.sh chequear-version "$BASE"
+
+  imagen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # publicar en ghcr con el GITHUB_TOKEN (sin PAT)
+    env:
+      PUBLICAR: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pruebas
+        run: npm ci --no-audit --no-fund && npm test
+
+      - name: Build
+        run: ci/imagenes.sh build
+
+      - name: Login a ghcr
+        if: env.PUBLICAR == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publicar si VERSION es nueva
+        if: env.PUBLICAR == 'true'
+        run: |
+          estado="$(ci/imagenes.sh estado)"
+          if [ "$estado" = publicada ]; then
+            echo "::notice::$(ci/imagenes.sh version) ya está publicada: no se publica de nuevo (subir VERSION para desplegar)"
+          else
+            ci/imagenes.sh publicar
+            echo "::notice::Publicada $(ci/imagenes.sh version)"
+          fi
+
+      - name: Logout
+        if: always() && env.PUBLICAR == 'true'
+        run: docker logout ghcr.io

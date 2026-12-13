@@ -8,7 +8,19 @@ const PORT = Number(process.env.PORT || 4175);
 const HOST = process.env.HOST || '0.0.0.0';
 const DIST = path.resolve(__dirname, '..', 'dist');
 const ROOM_TTL_MS = Number(process.env.ROOM_TTL_MS || 2 * 60 * 60 * 1000);
+const MAX_ROOMS = Number(process.env.MAX_ROOMS || 200);
+const MAX_CONNECTIONS = Number(process.env.MAX_CONNECTIONS || 500);
+const MAX_MESSAGE_BYTES = 256 * 1024;
+const MAX_MESSAGES = 100;          // por conexión, cada MESSAGE_WINDOW_MS
+const MESSAGE_WINDOW_MS = 10000;
+// Opcional: pantalla para invitar gente nueva y grupo que ve el botón. Sin esto no hay botón.
+const INVITE_URL = /^https:\/\//.test(process.env.INVITE_URL || '') ? process.env.INVITE_URL : '';
+const INVITE_GROUP = process.env.INVITE_GROUP || '';
+const LOGOUT_URL = /^https:\/\//.test(process.env.LOGOUT_URL || '') ? process.env.LOGOUT_URL : '';   // opcional: "Cerrar sesión"
 const rooms = new Map();
+
+// Segunda barrera si alguien lograra meter HTML en la página: solo corren los scripts propios y PeerJS.
+const CSP = "script-src 'self' https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -48,9 +60,11 @@ function createRoom(socket, message) {
   if (existing && existing.clients.some(client => client && client.readyState === WebSocket.OPEN)) {
     return send(socket, { type: 'room-error', code: 'code-used', message: 'Ese código ya está ocupado. Creá otra sala.' });
   }
+  if (!existing && rooms.size >= MAX_ROOMS) return send(socket, { type: 'room-error', code: 'server-full', message: 'Hay demasiadas salas abiertas. Probá más tarde.' });
   const token = crypto.randomUUID();
   const room = {
     code,
+    hostName: String(message.name || 'Jugador 1').slice(0, 18),
     state: message.state || null,
     clients: [null, null],
     tokens: [token, null],
@@ -86,6 +100,19 @@ function resumeRoom(socket, message) {
   send(otherSocket(room, playerIndex), { type: 'peer-reconnected', playerIndex });
 }
 
+// Salir termina la partida para los dos: la sala se borra y el otro jugador vuelve al inicio.
+function leaveRoom(socket) {
+  const room = rooms.get(socket.roomCode);
+  if (room && room.clients[socket.playerIndex] === socket) {
+    rooms.delete(room.code);
+    const other = otherSocket(room, socket.playerIndex);
+    if (other) other.roomCode = undefined;
+    send(other, { type: 'room-closed' });
+  }
+  socket.roomCode = undefined;
+  send(socket, { type: 'room-left' });
+}
+
 function relay(socket, message) {
   const room = rooms.get(socket.roomCode);
   if (!room || socket.playerIndex === undefined) return;
@@ -98,13 +125,43 @@ function relay(socket, message) {
   send(otherSocket(room, socket.playerIndex), { type: 'relay', data });
 }
 
+// Una excepción sin atrapar termina el proceso y corta todas las partidas: lo que llega de afuera se lee con cuidado.
 const server = http.createServer((request, response) => {
-  const requestUrl = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
-  if (requestUrl.pathname === '/health') {
-    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-    response.end(JSON.stringify({ ok: true, rooms: rooms.size }));
-    return;
+  try { handleRequest(request, response); } catch {
+    // dirección imposible de leer, como /% o /%00
+    if (!response.headersSent) response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('Bad request');
   }
+});
+
+// Quién entró, según el login que está delante de la app (encabezados Remote-*). Solo sirve para mostrar: el nombre
+// sugerido y el botón de invitar. El permiso para invitar lo controla la pantalla de invitaciones, no este dato.
+function identity(request) {
+  const header = name => Buffer.from(String(request.headers[name] || ''), 'latin1').toString('utf8').trim();
+  const groups = header('remote-groups').split(',').map(group => group.trim());
+  const canInvite = Boolean(INVITE_URL && INVITE_GROUP && groups.includes(INVITE_GROUP));
+  return { name: header('remote-name') || header('remote-user'), inviteUrl: canInvite ? INVITE_URL : '', logoutUrl: LOGOUT_URL };
+}
+
+// Salas con lugar y el anfitrión conectado: las que se pueden elegir en la pantalla de inicio.
+function openRooms() {
+  return [...rooms.values()]
+    .filter(room => !room.tokens[1] && room.clients[0] && room.clients[0].readyState === WebSocket.OPEN)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 50)
+    .map(room => ({ code: room.code, host: room.hostName }));
+}
+
+function sendJson(response, data) {
+  response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  response.end(JSON.stringify(data));
+}
+
+function handleRequest(request, response) {
+  const requestUrl = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
+  if (requestUrl.pathname === '/health') return sendJson(response, { ok: true, rooms: rooms.size });
+  if (requestUrl.pathname === '/me') return sendJson(response, identity(request));
+  if (requestUrl.pathname === '/rooms') return sendJson(response, openRooms());
   const relative = requestUrl.pathname === '/' ? 'index.html' : decodeURIComponent(requestUrl.pathname.slice(1));
   const filePath = path.resolve(DIST, relative);
   if (filePath !== DIST && !filePath.startsWith(DIST + path.sep)) {
@@ -119,20 +176,33 @@ const server = http.createServer((request, response) => {
         response.end('Not found');
         return;
       }
-      response.writeHead(200, { 'content-type': mimeTypes[path.extname(resolvedPath).toLowerCase()] || 'application/octet-stream' });
+      response.writeHead(200, { 'content-type': mimeTypes[path.extname(resolvedPath).toLowerCase()] || 'application/octet-stream', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' });
       response.end(contents);
     });
   });
-});
+}
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
 
 wss.on('connection', socket => {
   socket.isAlive = true;
   socket.on('pong', () => { socket.isAlive = true; });
+  socket.on('error', () => {});   // datos que no son WebSocket válido: ws cierra la conexión; sin esto, se cae el proceso
+  if (wss.clients.size > MAX_CONNECTIONS) {
+    send(socket, { type: 'room-error', code: 'server-full', message: 'Hay demasiadas personas conectadas. Probá más tarde.' });
+    return socket.close(1013);
+  }
+  let windowStart = Date.now(), received = 0;
   socket.on('message', raw => {
+    const now = Date.now();
+    if (now - windowStart > MESSAGE_WINDOW_MS) { windowStart = now; received = 0; }
+    if (++received > MAX_MESSAGES) return socket.terminate();
     let message;
     try { message = JSON.parse(raw.toString()); } catch { return send(socket, { type: 'room-error', code: 'invalid-message', message: 'Mensaje inválido.' }); }
+    if (!message || typeof message !== 'object') return send(socket, { type: 'room-error', code: 'invalid-message', message: 'Mensaje inválido.' });
+    // Una conexión, una sala: si no, las salas anteriores quedarían ocupadas para siempre.
+    if (message.type === 'leave') return leaveRoom(socket);
+    if (socket.roomCode && message.type !== 'relay') return send(socket, { type: 'room-error', code: 'already-in-room', message: 'Esta conexión ya está en una sala.' });
     if (message.type === 'create') createRoom(socket, message);
     else if (message.type === 'join') joinRoom(socket, message);
     else if (message.type === 'resume') resumeRoom(socket, message);
