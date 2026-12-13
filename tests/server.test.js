@@ -42,6 +42,12 @@ async function main() {
 
     assert.equal(await get(port, '/'), 200);
     assert.equal(await get(port, '/no-existe'), 404);
+    const getJson = url => new Promise((resolve, reject) => {
+      http.get({ host: HOST, port, path: url, agent: false }, response => {
+        let body = ''; response.setEncoding('utf8').on('data', part => { body += part; }).on('end', () => resolve(JSON.parse(body)));
+      }).on('error', reject);
+    });
+    assert.deepEqual(await getJson('/rooms'), []);
     const me = headers => new Promise((resolve, reject) => {
       http.get({ host: HOST, port, path: '/me', agent: false, headers }, response => {
         let body = ''; response.setEncoding('utf8').on('data', part => { body += part; }).on('end', () => resolve(JSON.parse(body)));
@@ -76,8 +82,9 @@ async function main() {
 
     const host = await connect(port);
     const created = nextMessage(host);
-    host.send(JSON.stringify({ type: 'create', code: 'LAB-1234', state: {} }));
+    host.send(JSON.stringify({ type: 'create', code: 'LAB-1234', name: 'Beto', state: {} }));
     assert.equal((await created).type, 'room-created');
+    assert.deepEqual(await getJson('/rooms'), [{ code: 'LAB-1234', host: 'Beto' }], 'solo código y anfitrión');
     assert.match(await getHeader(port, '/', 'content-security-policy'), /script-src 'self'/);
 
     // Límites: una sala por conexión, cantidad de salas y de conexiones, tamaño y frecuencia de mensajes
@@ -111,7 +118,14 @@ async function main() {
     guest.send(JSON.stringify({ type: 'join', code: 'LAB-1234', name: 'Ana' }));
     assert.equal((await joined).type, 'room-joined');
     assert.equal((await relayed).data.name, 'Ana');
-    for (const socket of [host, second, guest]) socket.terminate();
+    assert.deepEqual((await getJson('/rooms')).map(room => room.code), ['LAB-2222'], 'una sala completa no se ofrece');
+    const secondClosed = closeOf(second);
+    second.close();
+    await secondClosed;
+    let left = await getJson('/rooms');
+    for (let tries = 0; left.length && tries < 20; tries++) { await new Promise(resolve => setTimeout(resolve, 50)); left = await getJson('/rooms'); }
+    assert.deepEqual(left, [], 'sin anfitrión conectado no se ofrece');
+    for (const socket of [host, guest]) socket.terminate();
     console.log('server: sigue en pie con pedidos y mensajes mal formados');
   } finally {
     child.kill();

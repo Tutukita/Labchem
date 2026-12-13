@@ -63,6 +63,7 @@ function createRoom(socket, message) {
   const token = crypto.randomUUID();
   const room = {
     code,
+    hostName: String(message.name || 'Jugador 1').slice(0, 18),
     state: message.state || null,
     clients: [null, null],
     tokens: [token, null],
@@ -128,18 +129,25 @@ function identity(request) {
   return { name: header('remote-name') || header('remote-user'), inviteUrl: canInvite ? INVITE_URL : '' };
 }
 
+// Salas con lugar y el anfitrión conectado: las que se pueden elegir en la pantalla de inicio.
+function openRooms() {
+  return [...rooms.values()]
+    .filter(room => !room.tokens[1] && room.clients[0] && room.clients[0].readyState === WebSocket.OPEN)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 50)
+    .map(room => ({ code: room.code, host: room.hostName }));
+}
+
+function sendJson(response, data) {
+  response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  response.end(JSON.stringify(data));
+}
+
 function handleRequest(request, response) {
   const requestUrl = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
-  if (requestUrl.pathname === '/health') {
-    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-    response.end(JSON.stringify({ ok: true, rooms: rooms.size }));
-    return;
-  }
-  if (requestUrl.pathname === '/me') {
-    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-    response.end(JSON.stringify(identity(request)));
-    return;
-  }
+  if (requestUrl.pathname === '/health') return sendJson(response, { ok: true, rooms: rooms.size });
+  if (requestUrl.pathname === '/me') return sendJson(response, identity(request));
+  if (requestUrl.pathname === '/rooms') return sendJson(response, openRooms());
   const relative = requestUrl.pathname === '/' ? 'index.html' : decodeURIComponent(requestUrl.pathname.slice(1));
   const filePath = path.resolve(DIST, relative);
   if (filePath !== DIST && !filePath.startsWith(DIST + path.sep)) {

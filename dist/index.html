@@ -17,8 +17,13 @@
       <p class="intro">Construí, reaccioná e investigá. Cada unión cuenta.</p>
       <label for="player-name">Tu nombre</label>
       <input id="player-name" maxlength="18" placeholder="Escribí tu nombre" autocomplete="name">
+      <section id="open-rooms" class="open-rooms" aria-labelledby="open-rooms-title" hidden>
+        <h2 id="open-rooms-title">Salas abiertas</h2>
+        <p id="no-rooms">No hay ninguna. Creá una: la otra persona la va a ver acá.</p>
+        <div id="room-list"></div>
+      </section>
       <div class="lobby-actions">
-        <button id="create-room" class="primary">Crear sala privada <span>→</span></button>
+        <button id="create-room" class="primary">Crear sala <span>→</span></button>
         <button id="show-join" class="secondary">Ingresar con código</button>
         <a id="invite-link" class="secondary invite-link" target="_blank" rel="noopener" hidden>Invitar a alguien nuevo</a>
       </div>
@@ -47,7 +52,7 @@
         <span class="status-dot"></span>
         <div><small>TURNO ACTUAL</small><strong id="turn-label">Tu turno · Ronda 1/20</strong></div>
       </div>
-      <div class="room-pill"><small>SALA PRIVADA</small><b id="room-code">LAB-24</b><button id="copy-code" title="Copiar código">⧉</button><button id="copy-link" class="copy-link" title="Copiar un link que abre esta sala">Copiar link</button></div>
+      <div class="room-pill"><small>SALA</small><b id="room-code">LAB-24</b><button id="copy-code" title="Copiar código">⧉</button><button id="copy-link" class="copy-link" title="Copiar un link que abre esta sala">Copiar link</button></div>
       <button id="menu-button" class="icon-button" aria-label="Abrir menú">•••</button>
     </header>
 

@@ -10,8 +10,8 @@ Para partidas con reconexión, usá el servidor Node incluido en este repositori
 
 ## Modo online
 
-1. Una persona elige **Crear sala privada** y comparte el código `LAB-0000`.
-2. La otra abre el mismo enlace, elige **Ingresar con código** y escribe ese código.
+1. Una persona elige **Crear sala**.
+2. La otra la ve en **Salas abiertas** y toca **Unirme**. También puede entrar con el link de **Copiar link**.
 3. La mesa, los turnos y las manos individuales se sincronizan a través del servidor.
 
 El servidor mantiene el estado más reciente de cada sala y permite que un jugador recargue la página y vuelva a entrar automáticamente. Las reglas todavía son validadas por el navegador anfitrión: este backend está pensado para probar el juego con amigos, no para partidas competitivas públicas.
@@ -56,7 +56,7 @@ npm start
 
 Abrí **http://localhost:4175**. El mismo proceso sirve el juego y acepta las conexiones WebSocket en `/ws`. El estado del servicio se consulta en `/health`. Se apaga con `Ctrl+C`.
 
-- **Jugar de a dos en la misma computadora**: creá la sala en una ventana normal y entrá con el código desde una de incógnito. Dos pestañas de la misma ventana comparten la sesión guardada.
+- **Jugar de a dos en la misma computadora**: creá la sala en una ventana normal y unite desde una de incógnito. Dos pestañas de la misma ventana comparten la sesión guardada.
 - **Ver tus cambios**: con Node, recargá la página si cambiaste `dist/` y reiniciá `npm start` si cambiaste `server/`. Con Docker, volvé a construir la imagen.
 - **El puerto 4175 está ocupado**: con Docker usá `-p 127.0.0.1:4180:4175`; con Node, `PORT=4180 npm start` (en PowerShell, `$env:PORT=4180; npm start`).
 

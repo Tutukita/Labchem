@@ -178,7 +178,7 @@ function scheduleServerResume(){
 function handleServerMessage(message){
   if(message.type==='room-created'){
     network.playerIndex=0;network.token=message.token;network.reconnectAttempts=0;rememberServerSession();
-    lobby.hidden=true;game.hidden=false;render();persist();scheduleInitialResearchChoice();toast('Sala creada en el servidor. Compartí el código '+state.room+'.');return;
+    lobby.hidden=true;game.hidden=false;render();persist();scheduleInitialResearchChoice();toast('Sala creada. La otra persona ya la ve en la pantalla de inicio.');return;
   }
   if(message.type==='room-joined'){
     network.playerIndex=1;network.token=message.token;network.reconnectAttempts=0;rememberServerSession();setLobbyMessage('Conectado. Sincronizando la mesa…');return;
@@ -892,6 +892,29 @@ async function loadAccount(){
   if(/^https:\/\//.test(account.inviteUrl||'')){const link=$('#invite-link');link.href=account.inviteUrl;link.hidden=false}
 }
 
+// Salas abiertas: se consultan mientras se ve la pantalla de inicio. Con la lista, escribir un código ya no hace falta.
+let shownRooms='';
+function showOpenRooms(rooms){
+  $('#open-rooms').hidden=false;$('#show-join').hidden=true;
+  const current=JSON.stringify(rooms);if(current===shownRooms)return;
+  shownRooms=current;
+  $('#no-rooms').hidden=rooms.length>0;
+  $('#room-list').replaceChildren(...rooms.map(room=>{
+    const button=document.createElement('button'),name=document.createElement('b'),action=document.createElement('span');
+    button.className='open-room';name.textContent='Sala de '+room.host;action.textContent='Unirme →';button.title=room.code;
+    button.append(name,action);
+    button.onclick=()=>{$('#room-input').value=room.code;joinOnlineRoom()};
+    return button;
+  }));
+}
+async function refreshOpenRooms(){
+  if(lobby.hidden||document.hidden||!useRoomServer())return;
+  try{const response=await fetch('rooms'),rooms=await response.json();if(response.ok&&Array.isArray(rooms))showOpenRooms(rooms)}catch{}
+}
+
 render();
 resumeSavedRoom(readRoomLink());
 loadAccount();
+refreshOpenRooms();
+setInterval(refreshOpenRooms,4000);
+document.addEventListener('visibilitychange',refreshOpenRooms);
