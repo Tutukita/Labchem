@@ -13,6 +13,9 @@ const MAX_CONNECTIONS = Number(process.env.MAX_CONNECTIONS || 500);
 const MAX_MESSAGE_BYTES = 256 * 1024;
 const MAX_MESSAGES = 100;          // por conexión, cada MESSAGE_WINDOW_MS
 const MESSAGE_WINDOW_MS = 10000;
+// Opcional: pantalla para invitar gente nueva y grupo que ve el botón. Sin esto no hay botón.
+const INVITE_URL = /^https:\/\//.test(process.env.INVITE_URL || '') ? process.env.INVITE_URL : '';
+const INVITE_GROUP = process.env.INVITE_GROUP || '';
 const rooms = new Map();
 
 // Segunda barrera si alguien lograra meter HTML en la página: solo corren los scripts propios y PeerJS.
@@ -116,11 +119,25 @@ const server = http.createServer((request, response) => {
   }
 });
 
+// Quién entró, según el login que está delante de la app (encabezados Remote-*). Solo sirve para mostrar: el nombre
+// sugerido y el botón de invitar. El permiso para invitar lo controla la pantalla de invitaciones, no este dato.
+function identity(request) {
+  const header = name => Buffer.from(String(request.headers[name] || ''), 'latin1').toString('utf8').trim();
+  const groups = header('remote-groups').split(',').map(group => group.trim());
+  const canInvite = Boolean(INVITE_URL && INVITE_GROUP && groups.includes(INVITE_GROUP));
+  return { name: header('remote-name') || header('remote-user'), inviteUrl: canInvite ? INVITE_URL : '' };
+}
+
 function handleRequest(request, response) {
   const requestUrl = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
   if (requestUrl.pathname === '/health') {
     response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     response.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    return;
+  }
+  if (requestUrl.pathname === '/me') {
+    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    response.end(JSON.stringify(identity(request)));
     return;
   }
   const relative = requestUrl.pathname === '/' ? 'index.html' : decodeURIComponent(requestUrl.pathname.slice(1));

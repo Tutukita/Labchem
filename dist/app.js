@@ -331,7 +331,7 @@ function readRoomLink(){
   if(!/^LAB-\d{4}$/.test(code))return '';
   history.replaceState(null,'',location.pathname);
   $('#join-fields').hidden=false;$('#room-input').value=code;$('#player-name').focus();
-  setLobbyMessage('Te invitaron a la sala '+code+'. Escribí tu nombre y tocá Entrar.');
+  setLobbyMessage('Te invitaron a la sala '+code+'. Revisá tu nombre y tocá Entrar.');
   return code;
 }
 
@@ -884,5 +884,14 @@ $('#copy-link').addEventListener('click',async()=>{try{await navigator.clipboard
 document.querySelectorAll('.sell-button').forEach(b=>b.addEventListener('click',()=>requestSale(b.dataset.demand)));
 modal.addEventListener('click',(e)=>{if(e.target===modal)closeModal();});
 
+// Con login delante: sugiere el nombre de la cuenta y, a quien administra el juego, le muestra el botón para invitar.
+async function loadAccount(){
+  if(!useRoomServer())return;
+  let account;try{account=await (await fetch('me')).json()}catch{return}
+  const input=$('#player-name');if(account.name&&!input.value)input.value=String(account.name).slice(0,18);
+  if(/^https:\/\//.test(account.inviteUrl||'')){const link=$('#invite-link');link.href=account.inviteUrl;link.hidden=false}
+}
+
 render();
 resumeSavedRoom(readRoomLink());
+loadAccount();

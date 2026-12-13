@@ -29,7 +29,7 @@ const nextMessage = socket => new Promise(resolve => socket.once('message', raw 
 async function main() {
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], {
-    env: { ...process.env, PORT: String(port), HOST, MAX_ROOMS: '2', MAX_CONNECTIONS: '4' }, stdio: ['ignore', 'pipe', 'inherit']
+    env: { ...process.env, PORT: String(port), HOST, MAX_ROOMS: '2', MAX_CONNECTIONS: '4', INVITE_URL: 'https://example.com/invite', INVITE_GROUP: 'admins-juego' }, stdio: ['ignore', 'pipe', 'inherit']
   });
   let exited = false;
   child.once('exit', () => { exited = true; });
@@ -42,6 +42,16 @@ async function main() {
 
     assert.equal(await get(port, '/'), 200);
     assert.equal(await get(port, '/no-existe'), 404);
+    const me = headers => new Promise((resolve, reject) => {
+      http.get({ host: HOST, port, path: '/me', agent: false, headers }, response => {
+        let body = ''; response.setEncoding('utf8').on('data', part => { body += part; }).on('end', () => resolve(JSON.parse(body)));
+      }).on('error', reject);
+    });
+    const latin1 = text => Buffer.from(text, 'utf8').toString('latin1');
+    assert.deepEqual(await me({}), { name: '', inviteUrl: '' });
+    assert.deepEqual(await me({ 'Remote-User': 'ana', 'Remote-Groups': 'jugadores,admins-juego-otro' }), { name: 'ana', inviteUrl: '' });
+    assert.deepEqual(await me({ 'Remote-User': 'ana', 'Remote-Name': latin1('Ana Núñez'), 'Remote-Groups': 'jugadores, admins-juego' }),
+      { name: 'Ana Núñez', inviteUrl: 'https://example.com/invite' });
     for (const url of ['/%', '/%00', '//']) {
       assert.equal(await get(port, url).catch(error => error.code), 400, `respuesta a ${url}`);
       await alive(url);

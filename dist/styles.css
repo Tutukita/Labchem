@@ -124,3 +124,4 @@
 @media(max-width:760px){.initial-research-list{grid-template-columns:1fr}.modal-drag-handle span{display:none}.modal{max-height:94vh}.research-delivery-card{grid-template-columns:1fr auto}}
 
 .room-pill .copy-link{border-left:1px solid var(--line);padding:2px 0 2px 10px;color:var(--green);font-size:11px;font-weight:700;white-space:nowrap}
+.invite-link{text-align:center;text-decoration:none}
