@@ -16,6 +16,10 @@ const get = (port, url) => new Promise((resolve, reject) => {
     response.resume().on('end', () => resolve(response.statusCode));
   }).on('error', reject);
 });
+const getHeader = (port, url, name) => new Promise((resolve, reject) => {
+  http.get({ host: HOST, port, path: url, agent: false }, response => { response.resume(); resolve(response.headers[name]); }).on('error', reject);
+});
+const closeOf = socket => new Promise(resolve => socket.once('close', resolve));
 const connect = port => new Promise((resolve, reject) => {
   const socket = new WebSocket(`ws://${HOST}:${port}/ws`);
   socket.once('open', () => resolve(socket)).once('error', reject);
@@ -25,7 +29,7 @@ const nextMessage = socket => new Promise(resolve => socket.once('message', raw 
 async function main() {
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], {
-    env: { ...process.env, PORT: String(port), HOST }, stdio: ['ignore', 'pipe', 'inherit']
+    env: { ...process.env, PORT: String(port), HOST, MAX_ROOMS: '2', MAX_CONNECTIONS: '4' }, stdio: ['ignore', 'pipe', 'inherit']
   });
   let exited = false;
   child.once('exit', () => { exited = true; });
@@ -64,7 +68,40 @@ async function main() {
     const created = nextMessage(host);
     host.send(JSON.stringify({ type: 'create', code: 'LAB-1234', state: {} }));
     assert.equal((await created).type, 'room-created');
-    host.terminate();
+    assert.match(await getHeader(port, '/', 'content-security-policy'), /script-src 'self'/);
+
+    // Límites: una sala por conexión, cantidad de salas y de conexiones, tamaño y frecuencia de mensajes
+    const create = async (socket, code) => {
+      const answer = nextMessage(socket);
+      socket.send(JSON.stringify({ type: 'create', code, state: {} }));
+      const message = await answer;
+      return message.code === code ? message.type : message.code;
+    };
+    assert.equal(await create(host, 'LAB-2222'), 'already-in-room');
+    const second = await connect(port), third = await connect(port), fourth = await connect(port);
+    assert.equal(await create(second, 'LAB-2222'), 'room-created');
+    assert.equal(await create(third, 'LAB-3333'), 'server-full');
+    const fifth = new WebSocket(`ws://${HOST}:${port}/ws`);
+    assert.equal((await nextMessage(fifth)).code, 'server-full');
+    if (fifth.readyState !== WebSocket.CLOSED) await closeOf(fifth);
+
+    const thirdClosed = closeOf(third);
+    third.on('error', () => {});
+    third.send('x'.repeat(300 * 1024));
+    assert.equal(await thirdClosed, 1009);
+    const fourthClosed = closeOf(fourth);
+    for (let count = 0; count < 150; count++) fourth.send('{"type":"relay"}');
+    await fourthClosed;
+    await alive('mensajes de más');
+    assert.equal(host.readyState, WebSocket.OPEN, 'los límites no cortan a los demás');
+
+    // El invitado entra, y lo que manda le llega al anfitrión
+    const guest = await connect(port);
+    const joined = nextMessage(guest), relayed = nextMessage(host);
+    guest.send(JSON.stringify({ type: 'join', code: 'LAB-1234', name: 'Ana' }));
+    assert.equal((await joined).type, 'room-joined');
+    assert.equal((await relayed).data.name, 'Ana');
+    for (const socket of [host, second, guest]) socket.terminate();
     console.log('server: sigue en pie con pedidos y mensajes mal formados');
   } finally {
     child.kill();

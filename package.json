@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node server/index.js",
-    "test": "node tests/research-model.test.js && node tests/server.test.js"
+    "test": "node tests/research-model.test.js && node tests/clean-remote.test.js && node tests/server.test.js"
   },
   "engines": {
     "node": ">=20"
