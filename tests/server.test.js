@@ -29,7 +29,7 @@ const nextMessage = socket => new Promise(resolve => socket.once('message', raw 
 async function main() {
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], {
-    env: { ...process.env, PORT: String(port), HOST, MAX_ROOMS: '2', MAX_CONNECTIONS: '4', INVITE_URL: 'https://example.com/invite', INVITE_GROUP: 'admins-juego' }, stdio: ['ignore', 'pipe', 'inherit']
+    env: { ...process.env, PORT: String(port), HOST, MAX_ROOMS: '2', MAX_CONNECTIONS: '4', INVITE_URL: 'https://example.com/invite', INVITE_GROUP: 'admins-juego', LOGOUT_URL: 'https://example.com/logout' }, stdio: ['ignore', 'pipe', 'inherit']
   });
   let exited = false;
   child.once('exit', () => { exited = true; });
@@ -54,10 +54,10 @@ async function main() {
       }).on('error', reject);
     });
     const latin1 = text => Buffer.from(text, 'utf8').toString('latin1');
-    assert.deepEqual(await me({}), { name: '', inviteUrl: '' });
-    assert.deepEqual(await me({ 'Remote-User': 'ana', 'Remote-Groups': 'jugadores,admins-juego-otro' }), { name: 'ana', inviteUrl: '' });
+    assert.deepEqual(await me({}), { name: '', inviteUrl: '', logoutUrl: 'https://example.com/logout' });
+    assert.deepEqual(await me({ 'Remote-User': 'ana', 'Remote-Groups': 'jugadores,admins-juego-otro' }), { name: 'ana', inviteUrl: '', logoutUrl: 'https://example.com/logout' });
     assert.deepEqual(await me({ 'Remote-User': 'ana', 'Remote-Name': latin1('Ana Núñez'), 'Remote-Groups': 'jugadores, admins-juego' }),
-      { name: 'Ana Núñez', inviteUrl: 'https://example.com/invite' });
+      { name: 'Ana Núñez', inviteUrl: 'https://example.com/invite', logoutUrl: 'https://example.com/logout' });
     for (const url of ['/%', '/%00', '//']) {
       assert.equal(await get(port, url).catch(error => error.code), 400, `respuesta a ${url}`);
       await alive(url);
@@ -122,9 +122,21 @@ async function main() {
     const secondClosed = closeOf(second);
     second.close();
     await secondClosed;
-    let left = await getJson('/rooms');
-    for (let tries = 0; left.length && tries < 20; tries++) { await new Promise(resolve => setTimeout(resolve, 50)); left = await getJson('/rooms'); }
-    assert.deepEqual(left, [], 'sin anfitrión conectado no se ofrece');
+    let remaining = await getJson('/rooms');
+    for (let tries = 0; remaining.length && tries < 20; tries++) { await new Promise(resolve => setTimeout(resolve, 50)); remaining = await getJson('/rooms'); }
+    assert.deepEqual(remaining, [], 'sin anfitrión conectado no se ofrece');
+    // Salir termina la partida para los dos, y cada uno puede empezar otra
+    const left1 = nextMessage(guest), closed1 = nextMessage(host);
+    guest.send('{"type":"leave"}');
+    assert.equal((await left1).type, 'room-left');
+    assert.equal((await closed1).type, 'room-closed');
+    assert.equal(await create(host, 'LAB-4444'), 'room-created');
+    assert.deepEqual((await getJson('/rooms')).map(room => room.code), ['LAB-4444']);
+    const left2 = nextMessage(host);
+    host.send('{"type":"leave"}');
+    assert.equal((await left2).type, 'room-left');
+    assert.deepEqual(await getJson('/rooms'), [], 'al salir el anfitrión, la sala desaparece');
+    await alive('salir de la sala');
     for (const socket of [host, guest]) socket.terminate();
     console.log('server: sigue en pie con pedidos y mensajes mal formados');
   } finally {

@@ -128,3 +128,5 @@
 .open-rooms{margin-top:26px}.open-rooms h2{margin:0 0 8px;font:500 10px 'DM Mono',monospace;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}.open-rooms p{margin:0;color:var(--muted);font-size:13px}
 #room-list{display:grid;gap:8px;max-height:230px;overflow:auto}
 .open-room{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 16px;border:1px solid #9cac9f;border-radius:4px;background:var(--cream);color:var(--ink);text-align:left}.open-room:hover{border-color:var(--green);background:var(--sage)}.open-room b{overflow-wrap:anywhere}.open-room span{color:var(--green);font-size:13px;font-weight:700;white-space:nowrap}
+.logout-link{justify-self:start;margin-top:6px;color:var(--muted);font-size:13px}
+.game-menu{display:grid;gap:10px;margin-top:20px}.game-menu .secondary{text-align:left}

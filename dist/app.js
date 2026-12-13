@@ -195,7 +195,10 @@ function handleServerMessage(message){
   if(message.type==='peer-reconnected'){
     network.connected=true;if(state.players[message.playerIndex])state.players[message.playerIndex].connected=true;render();if(network.role==='host')sendState();toast('La otra persona volvió a conectarse.');return;
   }
+  if(message.type==='room-left'){finishLeaving();return}
+  if(message.type==='room-closed'){backToLobby('La otra persona salió. La partida terminó.');return}
   if(message.type==='room-error'){
+    if(!game.hidden&&(message.code==='room-missing'||message.code==='invalid-session')){backToLobby('Esa partida ya terminó.');return}
     setLobbyMessage(message.message||'No se pudo abrir la sala.',true);if(message.code==='room-missing'||message.code==='invalid-session')forgetServerSession();
   }
 }
@@ -319,6 +322,33 @@ function showInitialResearchChoice(){
     player.initialResearchOptions=[];player.initialResearchDone=true;
     closeModal(true);render();save();toast('Investigaciones iniciales elegidas.');
   };
+}
+
+// Volver al inicio recarga la página: así la próxima partida empieza con la mesa limpia.
+function backToLobby(message='',url='index.html'){
+  destroyNetwork();forgetServerSession();
+  if(message)sessionStorage.setItem('labchem-lobby-message',message);
+  location.replace(url);
+}
+function showLobbyMessage(){
+  const message=sessionStorage.getItem('labchem-lobby-message');
+  if(message){sessionStorage.removeItem('labchem-lobby-message');setLobbyMessage(message)}
+}
+
+let logoutUrl='',finishLeaving=()=>{};
+// Avisa al servidor y recién después se va (espera la respuesta un segundo como mucho).
+function leaveGame(url){
+  let done=false;
+  finishLeaving=()=>{if(done)return;done=true;backToLobby('',url)};
+  network.manualClose=true;
+  if(network.transport==='server'&&networkOpen()){network.socket.send(JSON.stringify({type:'leave'}));setTimeout(()=>finishLeaving(),1000)}
+  else finishLeaving();
+}
+function showGameMenu(){
+  content.innerHTML='<div class="modal-body"><p class="eyebrow">MENÚ</p><h2>¿Querés salir?</h2><p>La partida termina para los dos.</p><div class="game-menu"><button id="leave-game" class="secondary">Salir de la partida</button>'+(logoutUrl?'<button id="leave-logout" class="secondary">Salir y cerrar sesión</button>':'')+'</div></div>';
+  openModal({kind:'menu'});
+  $('#leave-game').onclick=()=>leaveGame();
+  if(logoutUrl)$('#leave-logout').onclick=()=>leaveGame(logoutUrl);
 }
 
 function enterRoom(code){if(code)joinOnlineRoom();else createOnlineRoom();}
@@ -890,6 +920,7 @@ async function loadAccount(){
   let account;try{account=await (await fetch('me')).json()}catch{return}
   const input=$('#player-name');if(account.name&&!input.value)input.value=String(account.name).slice(0,18);
   if(/^https:\/\//.test(account.inviteUrl||'')){const link=$('#invite-link');link.href=account.inviteUrl;link.hidden=false}
+  if(/^https:\/\//.test(account.logoutUrl||'')){logoutUrl=account.logoutUrl;const link=$('#logout-link');link.href=logoutUrl;link.hidden=false}
 }
 
 // Salas abiertas: se consultan mientras se ve la pantalla de inicio. Con la lista, escribir un código ya no hace falta.
@@ -912,7 +943,9 @@ async function refreshOpenRooms(){
   try{const response=await fetch('rooms'),rooms=await response.json();if(response.ok&&Array.isArray(rooms))showOpenRooms(rooms)}catch{}
 }
 
+$('#menu-button').addEventListener('click',showGameMenu);
 render();
+showLobbyMessage();
 resumeSavedRoom(readRoomLink());
 loadAccount();
 refreshOpenRooms();

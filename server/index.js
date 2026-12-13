@@ -16,6 +16,7 @@ const MESSAGE_WINDOW_MS = 10000;
 // Opcional: pantalla para invitar gente nueva y grupo que ve el botón. Sin esto no hay botón.
 const INVITE_URL = /^https:\/\//.test(process.env.INVITE_URL || '') ? process.env.INVITE_URL : '';
 const INVITE_GROUP = process.env.INVITE_GROUP || '';
+const LOGOUT_URL = /^https:\/\//.test(process.env.LOGOUT_URL || '') ? process.env.LOGOUT_URL : '';   // opcional: "Cerrar sesión"
 const rooms = new Map();
 
 // Segunda barrera si alguien lograra meter HTML en la página: solo corren los scripts propios y PeerJS.
@@ -99,6 +100,19 @@ function resumeRoom(socket, message) {
   send(otherSocket(room, playerIndex), { type: 'peer-reconnected', playerIndex });
 }
 
+// Salir termina la partida para los dos: la sala se borra y el otro jugador vuelve al inicio.
+function leaveRoom(socket) {
+  const room = rooms.get(socket.roomCode);
+  if (room && room.clients[socket.playerIndex] === socket) {
+    rooms.delete(room.code);
+    const other = otherSocket(room, socket.playerIndex);
+    if (other) other.roomCode = undefined;
+    send(other, { type: 'room-closed' });
+  }
+  socket.roomCode = undefined;
+  send(socket, { type: 'room-left' });
+}
+
 function relay(socket, message) {
   const room = rooms.get(socket.roomCode);
   if (!room || socket.playerIndex === undefined) return;
@@ -126,7 +140,7 @@ function identity(request) {
   const header = name => Buffer.from(String(request.headers[name] || ''), 'latin1').toString('utf8').trim();
   const groups = header('remote-groups').split(',').map(group => group.trim());
   const canInvite = Boolean(INVITE_URL && INVITE_GROUP && groups.includes(INVITE_GROUP));
-  return { name: header('remote-name') || header('remote-user'), inviteUrl: canInvite ? INVITE_URL : '' };
+  return { name: header('remote-name') || header('remote-user'), inviteUrl: canInvite ? INVITE_URL : '', logoutUrl: LOGOUT_URL };
 }
 
 // Salas con lugar y el anfitrión conectado: las que se pueden elegir en la pantalla de inicio.
@@ -187,6 +201,7 @@ wss.on('connection', socket => {
     try { message = JSON.parse(raw.toString()); } catch { return send(socket, { type: 'room-error', code: 'invalid-message', message: 'Mensaje inválido.' }); }
     if (!message || typeof message !== 'object') return send(socket, { type: 'room-error', code: 'invalid-message', message: 'Mensaje inválido.' });
     // Una conexión, una sala: si no, las salas anteriores quedarían ocupadas para siempre.
+    if (message.type === 'leave') return leaveRoom(socket);
     if (socket.roomCode && message.type !== 'relay') return send(socket, { type: 'room-error', code: 'already-in-room', message: 'Esta conexión ya está en una sala.' });
     if (message.type === 'create') createRoom(socket, message);
     else if (message.type === 'join') joinRoom(socket, message);
