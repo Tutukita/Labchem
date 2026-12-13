@@ -31,18 +31,36 @@ El servidor mantiene el estado más reciente de cada sala y permite que un jugad
 - Objetivos comerciales.
 - Economía, puntos de victoria y contaminación.
 
-## Ejecutar frontend y backend localmente
+## Levantarlo en tu computadora
 
-Requiere Node.js 20 o posterior. Desde la carpeta del proyecto ejecutá:
+Necesitás **Git** y, según cómo lo corras, **Docker** o **Node.js 20 o posterior**.
+
+```bash
+git clone https://github.com/Tutukita/Labchem.git
+cd Labchem
+```
+
+Con Docker, sin instalar Node:
+
+```bash
+docker build -t labchem .
+docker run --rm -p 127.0.0.1:4175:4175 labchem
+```
+
+O con Node:
 
 ```bash
 npm install
 npm start
 ```
 
-Después visitá `http://localhost:4175`. El mismo proceso sirve el juego y acepta las conexiones WebSocket en `/ws`. El estado del servicio se puede consultar en `/health`.
+Abrí **http://localhost:4175**. El mismo proceso sirve el juego y acepta las conexiones WebSocket en `/ws`. El estado del servicio se consulta en `/health`. Se apaga con `Ctrl+C`.
 
-Para ejecutar las comprobaciones automáticas del mazo y la validación molecular:
+- **Jugar de a dos en la misma computadora**: creá la sala en una ventana normal y entrá con el código desde una de incógnito. Dos pestañas de la misma ventana comparten la sesión guardada.
+- **Ver tus cambios**: con Node, recargá la página si cambiaste `dist/` y reiniciá `npm start` si cambiaste `server/`. Con Docker, volvé a construir la imagen.
+- **El puerto 4175 está ocupado**: con Docker usá `-p 127.0.0.1:4180:4175`; con Node, `PORT=4180 npm start` (en PowerShell, `$env:PORT=4180; npm start`).
+
+Las comprobaciones automáticas (mazo, validación molecular y servidor) necesitan Node y `npm install`:
 
 ```bash
 npm test
@@ -82,12 +100,12 @@ Las salas se guardan en memoria. Sobreviven a una recarga o una desconexión bre
 
 Persistir las partidas en una base de datos y trasladar la validación de reglas al servidor.
 
-## Imagen de Docker y versiones
+## Versiones y despliegue
 
-```bash
-docker build -t labchem . && docker run --rm -p 127.0.0.1:4175:4175 labchem     # http://localhost:4175
-```
+1. Creá una rama, hacé el cambio y probalo en tu computadora.
+2. Si cambiaste el juego, el servidor o el `Dockerfile`, subí el número de `VERSION` (X.Y.Z). CI lo chequea en el pull request, corre las pruebas y construye la imagen.
+3. Al mergear en `main`, GitHub Actions publica la imagen `labchem` con ese número en ghcr. Una versión publicada no se pisa: para otro cambio, otra versión.
+4. **Dev es automático**: Jenkins detecta la versión nueva y la despliega en unos minutos.
+5. **Prod es a mano**: en Jenkins, carpeta `local-dev-stack`, job **`prod-labchem`** → *Build Now*. Muestra qué versión hay en dev y cuál en prod, y espera 15 minutos la confirmación en *Paused for Input*, en el menú de la izquierda. A prod solo llega lo que ya pasó por dev.
 
-- `VERSION` (X.Y.Z) es la versión de la imagen. Si un PR cambia el juego o el servidor, tiene que subirla: lo chequea CI.
-- Al mergear en `main`, GitHub Actions publica `ghcr.io/tutukita/labchem:<VERSION>`. Una versión publicada no se pisa.
-- Las salas viven en memoria: actualizar el servidor corta las partidas en curso.
+Las salas viven en memoria: cada despliegue corta las partidas en curso. Si no ves el job o el despliegue falla, avisale al administrador con el link del build.
